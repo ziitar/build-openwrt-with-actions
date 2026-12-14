@@ -33,16 +33,9 @@ on:
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-22.04
     name: 🚀 编译 (Build)
     steps:
-      - name: Before freeing up disk space
-        run: |
-          echo "Before freeing up disk space"
-          echo "=============================================================================="
-          df -hT
-          echo "=============================================================================="
-
       - name: "Optimize Disk Space"
         uses: "hugoalh/disk-space-optimizer-ghaction@v0.8.1"
         with:
@@ -75,22 +68,13 @@ jobs:
           remove-codeql: "true"
           remove-docker-images: "true"
 
-      - name: Free up disk space complete
-        run: |
-          echo "Free up disk space complete"
-          echo "=============================================================================="
-          df -hT
-          echo "=============================================================================="
-
       - name: 下载编译所需的依赖 (Install the software packages required for compilation)
         run: |
           export TMPDIR=$RUNNER_TEMP
           sudo mkdir -p $TMPDIR
           sudo apt-get clean
-          sudo rm -rf /var/lib/apt/lists/*
-          sudo rm -rf /var/cache/apt/*
+          sudo rm -rf /var/lib/apt/lists/* /var/cache/apt/*
           sudo apt-get update -y
-
           sudo apt-get install -y --no-install-recommends ack antlr3 asciidoc autoconf automake autopoint binutils bison build-essential \
             bzip2 ccache clang cmake cpio curl device-tree-compiler ecj fastjar flex gawk gettext gcc-multilib \
             g++-multilib git gnutls-dev gperf haveged help2man intltool lib32gcc-s1 libc6-dev-i386 libelf-dev \
@@ -99,7 +83,6 @@ jobs:
             ninja-build p7zip p7zip-full patch pkgconf python3 python3-pip python3-ply python3-docutils \
             python3-pyelftools qemu-utils re2c rsync scons squashfs-tools subversion swig texinfo uglifyjs \
             upx-ucl unzip vim wget xmlto xxd zlib1g-dev zstd
-
           sudo apt-get clean
           sudo rm -rf /var/lib/apt/lists/* /var/cache/apt/*
 
@@ -113,12 +96,8 @@ jobs:
           ref: ${{inputs.branch}}
           path: openWRT
 
-      - name: 复制当前仓库的配置文件到 openWRT 仓库  (Copy current repo config to openWRT repo)
+      - name: 复制当前仓库的配置文件到 openWRT 仓库
         run: cp -f .config diy.sh openWRT/
-
-      - name: 如果选择了上传 files 大法，则复制 files 目录到 openWRT 仓库 (If you choose to upload the etc files, copy the etc directory to the openWRT repo)
-        if: ${{inputs.isFiles == true}}
-        run: cp -r files openWRT/files
 
       - name: 运行 diy.sh (Run diy.sh)
         working-directory: openWRT
@@ -130,37 +109,20 @@ jobs:
         working-directory: openWRT
         run: ./scripts/feeds update -a && ./scripts/feeds install -a
 
-      - name: 使用ssh连接编译环境，限时15分钟，可在连接后输入命令 `touch /tmp/keepalive` 保活 (Connect to the build environment using ssh)
-        if: ${{inputs.ssh == true}}
-        uses: owenthereal/action-upterm@v2
-        with:
-          limit-access-to-actor: true
-
-      - name: 启用ssh生成了.config后在编译前上传配置(Upload config before build)
-        if: ${{inputs.ssh == true}}
-        uses: actions/upload-artifact@v4
-        with:
-          name: config-before-build
-          path: |
-            openWRT/.config
-            openWRT/feeds.conf.default
-          include-hidden-files: true
-          
-      - name: 再次复制当前仓库的配置文件到 openWRT 仓库  (Copy current repo config to openWRT repo)
-        if: ${{inputs.ssh == false}}
+      - name: 加载配置并展开依赖
+        working-directory: openWRT
         run: |
-          cp -f .config openWRT/
-          cd openWRT && make defconfig
+          cp -f ../.config .config
+          make defconfig
 
-      - name: 多线程编译 openWRT (Build openWRT multithreading)
-        if: ${{inputs.multithreading == true}}
+      - name: 预先下载源码包
         working-directory: openWRT
-        run: make -j$(nproc) V=s
+        run: make download -j8
 
-      - name: 单线程编译 openWRT (Build openWRT single thread)
-        if: ${{inputs.multithreading == false}}
+      - name: 编译固件 (Build firmware)
         working-directory: openWRT
-        run: make -j1 V=s
+        run: |
+          make -j$(nproc) || (make -j1 V=s > build.log 2>&1 || (tail -n 50 build.log && exit 1))
 
       - name: 上传编译结果到 Artifact (Upload build result to Artifact)
         uses: actions/upload-artifact@v4
