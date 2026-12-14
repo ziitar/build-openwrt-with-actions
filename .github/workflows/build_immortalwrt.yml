@@ -17,7 +17,7 @@ on:
         description: "openWRT 仓库的分支 (Branch of openWRT repo)"
         type: string
         required: true
-        default: "openwrt-24.10"
+        default: "openwrt-25.12"
       multithreading:
         description: "开启多线程编译 (Enable multithreading build)"
         type: boolean
@@ -33,47 +33,18 @@ on:
 
 jobs:
   build:
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-latest
     name: 🚀 编译 (Build)
     steps:
-      - name: "Optimize Disk Space"
-        uses: "hugoalh/disk-space-optimizer-ghaction@v0.8.1"
-        with:
-          operate_sudo: "True"
-          general_include: ".+"
-          general_exclude: |-
-            ^GCC$
-            ^G\+\+$
-            Clang
-            LLVM
-          docker_include: ".+"
-          docker_prune: "True"
-          docker_clean: "True"
-          apt_prune: "True"
-          apt_clean: "True"
-          homebrew_prune: "True"
-          homebrew_clean: "True"
-          npm_prune: "True"
-          npm_clean: "True"
-          os_swap: "True"
-
-      - name: Freeing up disk space
-        uses: easimon/maximize-build-space@master
-        with:
-          root-reserve-mb: 3072
-          swap-size-mb: 1
-          remove-dotnet: "true"
-          remove-android: "true"
-          remove-haskell: "true"
-          remove-codeql: "true"
-          remove-docker-images: "true"
-
-      - name: 下载编译所需的依赖 (Install the software packages required for compilation)
+      - name: 清理多余软件释放磁盘空间
         run: |
-          export TMPDIR=$RUNNER_TEMP
-          sudo mkdir -p $TMPDIR
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          sudo docker image prune --all --force
           sudo apt-get clean
-          sudo rm -rf /var/lib/apt/lists/* /var/cache/apt/*
+          df -h
+
+      - name: 下载编译所需的依赖
+        run: |
           sudo apt-get update -y
           sudo apt-get install -y --no-install-recommends ack antlr3 asciidoc autoconf automake autopoint binutils bison build-essential \
             bzip2 ccache clang cmake cpio curl device-tree-compiler ecj fastjar flex gawk gettext gcc-multilib \
@@ -84,32 +55,29 @@ jobs:
             python3-pyelftools qemu-utils re2c rsync scons squashfs-tools subversion swig texinfo uglifyjs \
             upx-ucl unzip vim wget xmlto xxd zlib1g-dev zstd
           sudo apt-get clean
-          sudo rm -rf /var/lib/apt/lists/* /var/cache/apt/*
 
-      - name: 克隆当前仓库 (Clone current repo)
+      - name: 克隆当前仓库
         uses: actions/checkout@v4
 
-      - name: 克隆 openWRT 仓库 (Clone openWRT repo)
+      - name: 克隆 ImmortalWrt 源码
         uses: actions/checkout@v4
         with:
           repository: "${{inputs.owner}}/${{inputs.repo}}"
           ref: ${{inputs.branch}}
           path: openWRT
 
-      - name: 复制当前仓库的配置文件到 openWRT 仓库
-        run: cp -f .config diy.sh openWRT/
-
-      - name: 运行 diy.sh (Run diy.sh)
-        working-directory: openWRT
+      - name: 复制配置文件并运行 diy.sh
         run: |
+          cp -f .config diy.sh openWRT/
+          cd openWRT
           chmod +x diy.sh
           ./diy.sh
 
-      - name: 更新并下载 feeds (Update and download feeds)
+      - name: 更新并安装 feeds
         working-directory: openWRT
         run: ./scripts/feeds update -a && ./scripts/feeds install -a
 
-      - name: 加载配置并展开依赖
+      - name: 加载精简配置并展开依赖
         working-directory: openWRT
         run: |
           cp -f ../.config .config
@@ -119,13 +87,13 @@ jobs:
         working-directory: openWRT
         run: make download -j8
 
-      - name: 编译固件 (Build firmware)
+      - name: 编译固件
         working-directory: openWRT
         run: |
           make -j$(nproc) || (make -j1 V=s > build.log 2>&1 || (tail -n 50 build.log && exit 1))
 
-      - name: 上传编译结果到 Artifact (Upload build result to Artifact)
+      - name: 上传编译结果
         uses: actions/upload-artifact@v4
         with:
-          name: openWRT-build-result
+          name: ImmortalWrt-WRT3200ACM-NoXray
           path: openWRT/bin/targets
