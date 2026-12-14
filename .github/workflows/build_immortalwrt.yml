@@ -84,15 +84,11 @@ jobs:
 
       - name: 下载编译所需的依赖 (Install the software packages required for compilation)
         run: |
-          # 1️⃣ 将临时目录指向 Runner 主磁盘，避开 /tmp tmpfs 限制
           export TMPDIR=$RUNNER_TEMP
           sudo mkdir -p $TMPDIR
-          # 2️⃣ 彻底清理 APT 缓存与包列表（释放 Inode 和残留空间）
           sudo apt-get clean
           sudo rm -rf /var/lib/apt/lists/*
           sudo rm -rf /var/cache/apt/*
-          # 3️⃣ 更新源（CI 环境通常不需要 full-upgrade，耗时且易占满 Inode，建议注释）
-          # sudo apt-get full-upgrade -y
           sudo apt-get update -y
 
           sudo apt-get install -y --no-install-recommends ack antlr3 asciidoc autoconf automake autopoint binutils bison build-essential \
@@ -104,7 +100,6 @@ jobs:
             python3-pyelftools qemu-utils re2c rsync scons squashfs-tools subversion swig texinfo uglifyjs \
             upx-ucl unzip vim wget xmlto xxd zlib1g-dev zstd
 
-          # 5️⃣ 安装后再次清理，防止后续步骤空间不足
           sudo apt-get clean
           sudo rm -rf /var/lib/apt/lists/* /var/cache/apt/*
 
@@ -153,7 +148,9 @@ jobs:
           
       - name: 再次复制当前仓库的配置文件到 openWRT 仓库  (Copy current repo config to openWRT repo)
         if: ${{inputs.ssh == false}}
-        run: cp -f .config openWRT/
+        run: |
+          cp -f .config openWRT/
+          cd openWRT && make defconfig
 
       - name: 多线程编译 openWRT (Build openWRT multithreading)
         if: ${{inputs.multithreading == true}}
