@@ -17,7 +17,7 @@ on:
         description: "openWRT 仓库的分支 (Branch of openWRT repo)"
         type: string
         required: true
-        default: "openwrt-25.12"
+        default: "v25.12.2"
       multithreading:
         description: "开启多线程编译 (Enable multithreading build)"
         type: boolean
